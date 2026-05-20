@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 简历优化助手</title>
+  <!-- PDF解析库 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Word文档解析库 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <style>
+    :root {
+      --bg: #1e1e2e;
+      --surface: #313244;
+      --text: #cdd6f4;
+      --subtext: #a6adc8;
+      --accent: #cba6f7;
+      --green: #a6e3a1;
+      --red: #f38ba8;
+      --yellow: #fab387;
+      --border: #45475a;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+    .app-container { max-width: 1200px; width: 100%; }
+
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    header h1 { font-size: 2rem; color: var(--accent); margin-bottom: 6px; }
+    header p { color: var(--subtext); font-size: 0.95rem; }
+
+    /* 设置卡片 */
+    .settings-card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    .setting-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .setting-item label { font-size: 12px; color: var(--subtext); font-weight: 500; }
+    .setting-item input, .setting-item select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border 0.2s;
+    }
+    .setting-item input:focus, .setting-item select:focus { border-color: var(--accent); }
+
+    .btn {
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      border-radius: 6px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { opacity: 0.85; transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    .btn-secondary { background: var(--border); color: var(--text); }
+    .btn-small { padding: 6px 10px; font-size: 12px; }
+    .btn-danger { background: var(--red); }
+    .btn-green { background: var(--green); color: #1e1e2e; }
+
+    /* 输入区域 */
+    .input-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 750px) {
+      .input-grid { grid-template-columns: 1fr; }
+    }
+
+    .input-panel {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+    }
+    .input-panel h2 { font-size: 1rem; margin-bottom: 8px; color: var(--accent); }
+
+    .input-panel textarea {
+      flex: 1;
+      min-height: 220px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      color: var(--text);
+      font-size: 13px;
+      resize: vertical;
+      outline: none;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      line-height: 1.5;
+      transition: border 0.2s;
+    }
+    .input-panel textarea:focus { border-color: var(--accent); }
+
+    /* 文件上传按钮 */
+    .upload-row {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .upload-btn {
+      background: var(--bg);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      color: var(--subtext);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .upload-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .file-name { font-size: 12px; color: var(--green); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-parse-status { font-size: 12px; color: var(--yellow); }
+
+    /* 操作栏 */
+    .action-bar {
+      text-align: center;
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .action-bar .btn { font-size: 15px; padding: 12px 28px; }
+
+    /* 输出区域 */
+    .output-panel {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 20px;
+      min-height: 180px;
+      margin-bottom: 20px;
+    }
+    .output-panel h2 {
+      font-size: 1rem;
+      margin-bottom: 12px;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .output-content {
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      max-height: 500px;
+      overflow-y: auto;
+    }
+
+    /* Markdown 渲染 */
+    .output-content code {
+      background: var(--bg);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-family: 'Fira Code', monospace;
+      font-size: 0.9em;
+    }
+    .output-content pre {
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 12px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+    .output-content strong { color: var(--accent); }
+    .output-content h1, .output-content h2, .output-content h3 {
+      color: var(--accent);
+      margin-top: 14px;
+      margin-bottom: 6px;
+    }
+    .output-content ul, .output-content ol { margin-left: 20px; }
+    .output-content li { margin-bottom: 4px; }
+
+    .loading-dots::after {
+      content: '';
+      animation: dots 1.5s steps(5, end) infinite;
+    }
+    @keyframes dots {
+      0% { content: ''; }
+      20% { content: '.'; }
+      40% { content: '..'; }
+      60% { content: '...'; }
+      80% { content: '....'; }
+      100% { content: ''; }
+    }
+
+    .error-text { color: var(--red); }
+    .success-text { color: var(--green); }
+
+    .output-actions {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* 历史记录区域 */
+    .history-panel {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }
+    .history-panel h2 {
+      font-size: 1rem;
+      margin-bottom: 12px;
+      color: var(--yellow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .history-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .history-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .history-item:hover { border-color: var(--accent); }
+    .history-item-main { flex: 1; min-width: 0; }
+    .history-item-title { font-size: 13px; font-weight: 500; color: var(--text); }
+    .history-item-meta { font-size: 11px; color: var(--subtext); margin-top: 2px; }
+    .history-item-actions { display: flex; gap: 6px; margin-left: 10px; }
+
+    .no-history { color: var(--subtext); font-size: 13px; text-align: center; padding: 20px; }
+
+    /* Toast提示 */
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px 20px;
+      color: var(--text);
+      font-size: 14px;
+      z-index: 9999;
+      opacity: 0;
+      transform: translateX(100px);
+      transition: all 0.3s ease;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateX(0); }
+    .toast.success { border-color: var(--green); }
+    .toast.error { border-color: var(--red); }
+
+    /* 打印样式（导出PDF时使用） */
+    @media print {
+      body { background: white; padding: 0; }
+      header, .settings-card, .input-grid, .action-bar, .history-panel, .output-actions, .upload-row, .toast { display: none !important; }
+      .output-panel { background: white; border: none; padding: 0; box-shadow: none; }
+      .output-content { color: black; max-height: none; overflow: visible; }
+      .output-content pre { background: #f0f0f0; border: 1px solid #ddd; }
+      .output-content code { background: #f0f0f0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <header>
+      <h1>📄 AI 简历优化助手</h1>
+      <p>粘贴简历和职位描述（或上传 PDF/Word 文件），AI 给出专业优化建议 · 历史自动保存 · 可导出 PDF</p>
+    </header>
+
+    <!-- 设置 -->
+    <div class="settings-card">
+      <div class="setting-item" style="flex: 2; min-width: 180px;">
+        <label for="apiKey">🔑 API Key（DeepSeek / 兼容 OpenAI）</label>
+        <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off">
+      </div>
+      <div class="setting-item" style="flex: 1; min-width: 140px;">
+        <label for="apiBase">API Base URL</label>
+        <input type="text" id="apiBase" value="https://api.deepseek.com/v1">
+      </div>
+      <div class="setting-item" style="flex: 0.5; min-width: 120px;">
+        <label for="model">模型</label>
+        <select id="model">
+          <option value="deepseek-chat" selected>deepseek-chat</option>
+          <option value="deepseek-coder">deepseek-coder</option>
+          <option value="gpt-3.5-turbo">gpt-3.5-turbo</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+        </select>
+      </div>
+      <div class="setting-item" style="align-self: flex-end;">
+        <button id="saveSettingsBtn" class="btn">💾 保存</button>
+      </div>
+      <div class="setting-item" style="align-self: flex-end;">
+        <button id="clearSettingsBtn" class="btn btn-secondary btn-small">清除</button>
+      </div>
+    </div>
+
+    <!-- 输入区 -->
+    <div class="input-grid">
+      <div class="input-panel">
+        <h2>📝 简历内容</h2>
+        <textarea id="resumeInput" placeholder="在此粘贴简历文本，或点击下方按钮上传 PDF/Word 文件..."></textarea>
+        <div class="upload-row">
+          <input type="file" id="resumeFileInput" accept=".pdf,.docx,.doc" style="display:none;">
+          <button class="upload-btn" id="uploadResumeBtn">📁 上传 PDF / Word</button>
+          <span id="resumeFileName" class="file-name"></span>
+          <span id="resumeParseStatus" class="file-parse-status"></span>
+        </div>
+      </div>
+      <div class="input-panel">
+        <h2>💼 目标职位描述（JD）</h2>
+        <textarea id="jobInput" placeholder="在此粘贴目标职位的职位描述..."></textarea>
+      </div>
+    </div>
+
+    <!-- 操作按钮 -->
+    <div class="action-bar">
+      <button id="analyzeBtn" class="btn">🚀 开始分析</button>
+      <button id="stopBtn" class="btn btn-secondary" disabled>⏹️ 停止</button>
+    </div>
+
+    <!-- 输出区 -->
+    <div class="output-panel">
+      <h2>✨ 分析结果</h2>
+      <div id="outputContent" class="output-content">
+        <span style="color: var(--subtext);">等待输入...</span>
+      </div>
+      <div class="output-actions" id="outputActions" style="display: none;">
+        <button id="copyBtn" class="btn btn-small">📋 复制结果</button>
+        <button id="exportPdfBtn" class="btn btn-small btn-green">🖨️ 导出 PDF</button>
+      </div>
+    </div>
+
+    <!-- 历史记录 -->
+    <div class="history-panel">
+      <h2>
+        📚 分析历史（自动保存，仅存本地）
+        <button id="clearHistoryBtn" class="btn btn-danger btn-small">🗑️ 清空历史</button>
+      </h2>
+      <div id="historyList" class="history-list">
+        <div class="no-history">暂无历史记录</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function() {
+      // ==================== DOM元素 ====================
+      const apiKeyInput = document.getElementById('apiKey');
+      const apiBaseInput = document.getElementById('apiBase');
+      const modelSelect = document.getElementById('model');
+      const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+      const clearSettingsBtn = document.getElementById('clearSettingsBtn');
+      const resumeInput = document.getElementById('resumeInput');
+      const jobInput = document.getElementById('jobInput');
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      const stopBtn = document.getElementById('stopBtn');
+      const outputContent = document.getElementById('outputContent');
+      const outputActions = document.getElementById('outputActions');
+      const copyBtn = document.getElementById('copyBtn');
+      const exportPdfBtn = document.getElementById('exportPdfBtn');
+      const historyList = document.getElementById('historyList');
+      const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+      const toast = document.getElementById('toast');
+      const resumeFileInput = document.getElementById('resumeFileInput');
+      const uploadResumeBtn = document.getElementById('uploadResumeBtn');
+      const resumeFileName = document.getElementById('resumeFileName');
+      const resumeParseStatus = document.getElementById('resumeParseStatus');
+
+      let abortController = null;
+      let currentResponseText = '';
+      let currentAnalysisResult = ''; // 用于导出PDF
+
+      // ==================== 初始化 ====================
+      function init() {
+        // 加载设置
+        const savedKey = localStorage.getItem('resume_optimizer_apiKey') || '';
+        const savedBase = localStorage.getItem('resume_optimizer_apiBase') || 'https://api.deepseek.com/v1';
+        const savedModel = localStorage.getItem('resume_optimizer_model') || 'deepseek-chat';
+        apiKeyInput.value = savedKey;
+        apiBaseInput.value = savedBase;
+        modelSelect.value = savedModel;
+
+        // 设置PDF.js worker路径
+        if (typeof pdfjsLib !== 'undefined') {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // 渲染历史记录
+        renderHistory();
+      }
+
+      // ==================== Toast提示 ====================
+      let toastTimer;
+      function showToast(msg, type = '') {
+        toast.textContent = msg;
+        toast.className = 'toast ' + type + ' show';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove('show');
+        }, 3000);
+      }
+
+      // ==================== 设置管理 ====================
+      saveSettingsBtn.addEventListener('click', () => {
+        const apiKey = apiKeyInput.value.trim();
+        const apiBase = apiBaseInput.value.trim() || 'https://api.deepseek.com/v1';
+        const model = modelSelect.value;
+        localStorage.setItem('resume_optimizer_apiKey', apiKey);
+        localStorage.setItem('resume_optimizer_apiBase', apiBase);
+        localStorage.setItem('resume_optimizer_model', model);
+        showToast('✅ 设置已保存', 'success');
+      });
+
+      clearSettingsBtn.addEventListener('click', () => {
+        localStorage.removeItem('resume_optimizer_apiKey');
+        localStorage.removeItem('resume_optimizer_apiBase');
+        localStorage.removeItem('resume_optimizer_model');
+        apiKeyInput.value = '';
+        apiBaseInput.value = 'https://api.deepseek.com/v1';
+        modelSelect.value = 'deepseek-chat';
+        showToast('🗑️ 设置已清除', 'success');
+      });
+
+      // ==================== 文件上传解析 ====================
+      uploadResumeBtn.addEventListener('click', () => {
+        resumeFileInput.click();
+      });
+
+      resumeFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        resumeFileName.textContent = file.name;
+        resumeParseStatus.textContent = '⏳ 解析中...';
+        resumeParseStatus.style.color = 'var(--yellow)';
+
+        try {
+          let text = '';
+          const ext = file.name.split('.').pop().toLowerCase();
+
+          if (ext === 'pdf') {
+            // 使用pdf.js解析
+            if (typeof pdfjsLib === 'undefined') {
+              throw new Error('PDF解析库加载失败，请刷新页面重试');
+            }
+            const arrayBuffer = await readFileAsArrayBuffer(file);
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const pagesText = [];
+            for (let i = 1; i <= pdf.numPages; i++) {
+              const page = await pdf.getPage(i);
+              const content = await page.getTextContent();
+              const pageText = content.items.map(item => item.str).join(' ');
+              pagesText.push(pageText);
+            }
+            text = pagesText.join('\n\n');
+            if (!text.trim()) {
+              throw new Error('该PDF可能为扫描版图片，无法提取文字');
+            }
+          } else if (ext === 'docx' || ext === 'doc') {
+            // 使用mammoth.js解析
+            if (typeof mammoth === 'undefined') {
+              throw new Error('Word解析库加载失败，请刷新页面重试');
+            }
+            const arrayBuffer = await readFileAsArrayBuffer(file);
+            const result = await mammoth.extractRawText({ arrayBuffer });
+            text = result.value;
+            if (!text.trim()) {
+              throw new Error('未能从该Word文档中提取到文字');
+            }
+            if (result.messages && result.messages.length > 0) {
+              console.warn('Mammoth警告:', result.messages);
+            }
+          } else {
+            throw new Error('不支持的文件格式，请上传 PDF 或 .docx 文件');
+          }
+
+          // 填充到输入框
+          resumeInput.value = text;
+          resumeParseStatus.textContent = '✅ 解析完成';
+          resumeParseStatus.style.color = 'var(--green)';
+          showToast('✅ 文件解析完成，已填充到简历输入框', 'success');
+        } catch (err) {
+          console.error('文件解析错误:', err);
+          resumeParseStatus.textContent = '❌ ' + err.message;
+          resumeParseStatus.style.color = 'var(--red)';
+          showToast('❌ 文件解析失败: ' + err.message, 'error');
+        } finally {
+          // 清空file input，允许重复上传同一文件
+          resumeFileInput.value = '';
+        }
+      });
+
+      function readFileAsArrayBuffer(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('文件读取失败'));
+          reader.readAsArrayBuffer(file);
+        });
+      }
+
+      // ==================== 分析流程 ====================
+      analyzeBtn.addEventListener('click', startAnalysis);
+      stopBtn.addEventListener('click', stopAnalysis);
+
+      async function startAnalysis() {
+        const resume = resumeInput.value.trim();
+        const job = jobInput.value.trim();
+        if (!resume || !job) {
+          alert('请填写简历内容和职位描述');
+          return;
+        }
+
+        const apiKey = localStorage.getItem('resume_optimizer_apiKey') || apiKeyInput.value.trim();
+        if (!apiKey) {
+          alert('请先在顶部设置 API Key');
+          return;
+        }
+
+        // 更新设置（可能用户手动改了没保存）
+        const apiBase = apiBaseInput.value.trim() || 'https://api.deepseek.com/v1';
+        const model = modelSelect.value;
+
+        const base = apiBase.replace(/\/+$/, '');
+        const apiUrl = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+
+        analyzeBtn.disabled = true;
+        stopBtn.disabled = false;
+        outputContent.innerHTML = '<span>⏳ AI 正在分析中<span class="loading-dots"></span></span>';
+        outputActions.style.display = 'none';
+        currentResponseText = '';
+
+        const systemPrompt = `你是一位资深的职业顾问和HR专家。请分析以下简历和职位描述，并给出详细的优化建议。请用中文回答，使用Markdown格式组织内容，包含以下部分：
+
+1. **📊 匹配度评分**（0-100分，并简要说明评分依据）
+2. **🔑 缺失的关键技能/关键词**（列出目标职位要求但简历中未体现的）
+3. **✏️ 具体修改建议**（逐条列出，从内容、表达、结构等角度）
+4. **📝 优化后的简历片段示例**（针对该职位修改后的部分简历内容，展示如何突出相关经验）
+5. **💡 额外提示**（如项目描述怎么写、如何量化成果等）`;
+
+        const userMessage = `我的简历：\n${resume}\n\n目标职位描述：\n${job}`;
+
+        abortController = new AbortController();
+
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              model: model,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage }
+              ],
+              stream: true,
+              temperature: 0.3,
+            }),
+            signal: abortController.signal,
+          });
+
+          if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(`API 返回错误 (${response.status}): ${errText}`);
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || !trimmed.startsWith('data:')) continue;
+              const dataStr = trimmed.slice(5).trim();
+              if (dataStr === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(dataStr);
+                const content = parsed.choices?.[0]?.delta?.content;
+                if (content) {
+                  currentResponseText += content;
+                  outputContent.innerHTML = renderMarkdown(currentResponseText);
+                  outputContent.scrollTop = outputContent.scrollHeight;
+                }
+              } catch (e) {}
+            }
+          }
+
+          // 流完成
+          if (!currentResponseText) {
+            outputContent.innerHTML = '<span class="error-text">AI 未返回内容，请重试</span>';
+            currentAnalysisResult = '';
+          } else {
+            outputContent.innerHTML = renderMarkdown(currentResponseText);
+            outputActions.style.display = 'flex';
+            currentAnalysisResult = currentResponseText;
+
+            // 自动保存到历史记录
+            saveHistory(resume, job, currentResponseText, model);
+            renderHistory();
+            showToast('✅ 分析完成，已自动保存到历史', 'success');
+          }
+        } catch (error) {
+          if (error.name === 'AbortError') {
+            outputContent.innerHTML = '<span class="error-text">⏹️ 已取消分析</span>';
+          } else {
+            console.error(error);
+            outputContent.innerHTML = `<span class="error-text">❌ 请求失败：${escapeHtml(error.message)}</span>`;
+          }
+          currentAnalysisResult = '';
+        } finally {
+          analyzeBtn.disabled = false;
+          stopBtn.disabled = true;
+          abortController = null;
+        }
+      }
+
+      function stopAnalysis() {
+        if (abortController) {
+          abortController.abort();
+        }
+      }
+
+      // ==================== 复制结果 ====================
+      copyBtn.addEventListener('click', () => {
+        if (!currentAnalysisResult) return;
+        navigator.clipboard.writeText(currentAnalysisResult).then(() => {
+          showToast('✅ 已复制到剪贴板', 'success');
+        }).catch(err => alert('复制失败: ' + err));
+      });
+
+      // ==================== 导出PDF ====================
+      exportPdfBtn.addEventListener('click', () => {
+        if (!currentAnalysisResult) return;
+        // 打开新窗口，渲染格式化的HTML，自动触发打印
+        const printWindow = window.open('', '_blank', 'width=800,height=600');
+        if (!printWindow) {
+          alert('弹窗被拦截，请允许本站弹窗后重试');
+          return;
+        }
+
+        const formattedHtml = renderMarkdown(currentAnalysisResult);
+        const printContent = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>简历优化分析报告</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #333;
+      line-height: 1.8;
+      padding: 30px 40px;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    h1 { color: #6b4cb8; border-bottom: 2px solid #6b4cb8; padding-bottom: 8px; }
+    h2 { color: #4a90d9; margin-top: 24px; }
+    h3 { color: #333; margin-top: 16px; }
+    pre {
+      background: #f5f5f5;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 12px;
+      overflow-x: auto;
+      font-size: 0.9em;
+    }
+    code {
+      background: #f0f0f0;
+      border-radius: 3px;
+      padding: 2px 5px;
+      font-size: 0.9em;
+    }
+    pre code { background: transparent; padding: 0; }
+    strong { color: #6b4cb8; }
+    ul, ol { margin-left: 20px; }
+    li { margin-bottom: 6px; }
+    .report-header {
+      text-align: center;
+      margin-bottom: 30px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #ddd;
+    }
+    .report-header h1 { border: none; margin-bottom: 4px; }
+    .report-header p { color: #888; font-size: 0.9em; }
+    @media print {
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="report-header">
+    <h1>📄 AI 简历优化分析报告</h1>
+    <p>生成时间：${new Date().toLocaleString('zh-CN')}</p>
+  </div>
+  ${formattedHtml}
+  <script>
+    window.onload = function() {
+      window.print();
+    };
+  <\/script>
+</body>
+</html>`;
+
+        printWindow.document.write(printContent);
+        printWindow.document.close();
+      });
+
+      // ==================== 历史记录管理 ====================
+      const HISTORY_KEY = 'resume_optimizer_history';
+      const MAX_HISTORY = 10;
+
+      function getHistory() {
+        try {
+          const data = localStorage.getItem(HISTORY_KEY);
+          return data ? JSON.parse(data) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      function saveHistory(resume, job, result, model) {
+        const history = getHistory();
+        // 去重：如果简历和职位完全一样，不重复保存
+        const exists = history.find(h => h.resume === resume && h.job === job);
+        if (exists) return;
+
+        const item = {
+          id: Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+          resume: resume,
+          job: job,
+          result: result,
+          model: model,
+          timestamp: Date.now()
+        };
+        history.unshift(item);
+        // 限制数量
+        if (history.length > MAX_HISTORY) {
+          history.length = MAX_HISTORY;
+        }
+        try {
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+        } catch (e) {
+          // localStorage满了，删除最旧的一条
+          history.pop();
+          try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch (e2) {}
+        }
+      }
+
+      function deleteHistoryItem(id) {
+        let history = getHistory();
+        history = history.filter(h => h.id !== id);
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+        renderHistory();
+        showToast('🗑️ 已删除该条记录', 'success');
+      }
+
+      function loadHistoryItem(id) {
+        const history = getHistory();
+        const item = history.find(h => h.id === id);
+        if (!item) return;
+
+        resumeInput.value = item.resume;
+        jobInput.value = item.job;
+        outputContent.innerHTML = renderMarkdown(item.result);
+        outputActions.style.display = 'flex';
+        currentAnalysisResult = item.result;
+        currentResponseText = item.result;
+        // 滚动到输出区域
+        document.getElementById('outputContent').scrollIntoView({ behavior: 'smooth' });
+        showToast('✅ 已加载历史记录', 'success');
+      }
+
+      function renderHistory() {
+        const history = getHistory();
+        if (history.length === 0) {
+          historyList.innerHTML = '<div class="no-history">📭 暂无历史记录，进行一次分析后会自动保存</div>';
+          return;
+        }
+
+        historyList.innerHTML = history.map(item => {
+          const timeStr = getRelativeTime(item.timestamp);
+          const resumePreview = item.resume.substring(0, 60).replace(/\n/g, ' ') + (item.resume.length > 60 ? '...' : '');
+          const jobPreview = item.job.substring(0, 30).replace(/\n/g, ' ') + (item.job.length > 30 ? '...' : '');
+          return `
+            <div class="history-item" data-id="${item.id}">
+              <div class="history-item-main" onclick="window._loadHistoryItem('${item.id}')">
+                <div class="history-item-title">📝 ${escapeHtml(resumePreview)}</div>
+                <div class="history-item-meta">🎯 ${escapeHtml(jobPreview)} · ${timeStr} · 模型: ${escapeHtml(item.model)}</div>
+              </div>
+              <div class="history-item-actions">
+                <button class="btn btn-small" onclick="event.stopPropagation(); window._loadHistoryItem('${item.id}')">📖 查看</button>
+                <button class="btn btn-small btn-danger" onclick="event.stopPropagation(); window._deleteHistoryItem('${item.id}')">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 暴露到全局，方便onclick调用
+      window._loadHistoryItem = loadHistoryItem;
+      window._deleteHistoryItem = deleteHistoryItem;
+
+      clearHistoryBtn.addEventListener('click', () => {
+        if (confirm('确定要清空所有历史记录吗？此操作不可恢复。')) {
+          localStorage.removeItem(HISTORY_KEY);
+          renderHistory();
+          showToast('🗑️ 历史记录已清空', 'success');
+        }
+      });
+
+      // ==================== 相对时间 ====================
+      function getRelativeTime(timestamp) {
+        const now = Date.now();
+        const diff = now - timestamp;
+        const seconds = Math.floor(diff / 1000);
+        if (seconds < 60) return '刚刚';
+        const minutes = Math.floor(seconds / 60);
+        if (minutes < 60) return `${minutes} 分钟前`;
+        const hours = Math.floor(minutes / 60);
+        if (hours < 24) return `${hours} 小时前`;
+        const days = Math.floor(hours / 24);
+        if (days < 30) return `${days} 天前`;
+        return new Date(timestamp).toLocaleDateString('zh-CN');
+      }
+
+      // ==================== Markdown渲染 ====================
+      function renderMarkdown(text) {
+        let html = escapeHtml(text);
+        // 代码块 ```
+        html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, (match, lang, code) => {
+          return `<pre><code>${escapeHtml(code.trim())}</code></pre>`;
+        });
+        // 行内代码 ` `
+        html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+        // 标题
+        html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+        html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+        html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+        // 加粗
+        html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        // 无序列表
+        html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
+        html = html.replace(/((?:<li>.*<\/li>\s*)+)/g, '<ul>$1</ul>');
+        // 有序列表
+        html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+        html = html.replace(/((?:<li>.*<\/li>\s*)+)/g, (match) => {
+          // 避免重复包裹
+          if (match.includes('<ul>')) return match;
+          return '<ol>' + match + '</ol>';
+        });
+        // 换行
+        html = html.replace(/\n/g, '<br>');
+        return html;
+      }
+
+      function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+      }
+
+      // ==================== 启动 ====================
+      init();
+    })();
+  </script>
+</body>
+</html>
